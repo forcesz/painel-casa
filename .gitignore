@@ -1,0 +1,12 @@
+# Só o site vai para o GitHub (público). Banco, scripts, testes, dados reais e segredos ficam no PC
+# (e no backup do OneDrive).
+/*
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/index.html
+!/manifest.webmanifest
+!/sw.js
+!/css/
+!/js/
+!/icones/
