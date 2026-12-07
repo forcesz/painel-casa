@@ -1,4 +1,4 @@
-// Empréstimo do pai: envios (pai → obra) e parcelas (Thiago → pai), juros 1,2% a.m.
+// Empréstimo do pai: envios (pai → obra) e parcelas (Thiago → pai). Juros e início das parcelas vêm do contrato.
 import { calcular, round2, simularExtra, valorAnteciparParcelas, parcelasFuturas } from "../calculo.js";
 import {
   $, esc, R$, N, I, dataBR, dataCurta, mesAno, quandoBR, pct, lerValor, valorParaCampo, aviso,
@@ -11,6 +11,10 @@ const nomePai = (ctx) => ctx.d.membros.find((m) => m.papel === "pai")?.nome || "
 const nomeFilho = (ctx) => ctx.d.membros.find((m) => m.papel === "filho")?.nome || "Thiago";
 const outroNome = (ctx) => (ctx.eu.papel === "pai" ? nomeFilho(ctx) : nomePai(ctx));
 const parte = (ctx) => ctx.eu.papel === "pai" || ctx.eu.papel === "filho";
+const temJuros = (cfg) => Number(cfg.taxa_mensal) > 0;
+const txtJuros = (cfg) => (temJuros(cfg) ? `${pct(cfg.taxa_mensal)} ao mês sobre o saldo` : "sem juros");
+const txtInicioParcelas = (cfg, primeira) =>
+  cfg.parcelas_apos_envios ? `a partir de ${primeira ? dataBR(primeira) : "o mês seguinte ao último envio"}` : "desde o 1º mês";
 
 export function calcEmprestimo(ctx) {
   if (!ctx.d.emprestimo_config) return null;
@@ -49,8 +53,8 @@ function vResumo(ctx) {
       <div class="cartao"><h2>Ainda não começou</h2>
         <p style="margin:0 0 8px">O contrato começa ${cfg.data_inicio ? `em <b>${dataBR(cfg.data_inicio)}</b>` : "no 1º PIX"} com o envio de <b>${R$(cfg.envio_mensal)}</b>.</p>
         <div class="linha-info"><span>Valor emprestado</span><b class="num">${R$(cfg.valor_total)}</b></div>
-        <div class="linha-info"><span>Juros</span><b class="num">${pct(cfg.taxa_mensal)} ao mês sobre o saldo</b></div>
-        <div class="linha-info"><span>Parcela</span><b class="num">${R$(cfg.parcela)} desde o 1º mês</b></div>
+        <div class="linha-info"><span>Juros</span><b class="num">${txtJuros(cfg)}</b></div>
+        <div class="linha-info"><span>Parcela</span><b class="num">${R$(cfg.parcela)} ${txtInicioParcelas(cfg, (p.find((r) => r.pagamento > 0) || {}).venc)}</b></div>
         <div class="linha-info"><span>Previsão</span><b class="num">${p.length} parcelas · ${R$(tot)}</b></div>
       </div>${listaLanc(ctx, ultimos, "Últimos lançamentos", true)}`;
   }
@@ -60,7 +64,7 @@ function vResumo(ctx) {
     <div class="cartao">
       <h2>Saldo devedor hoje</h2>
       <div class="grande">${R$(c.saldoHoje)}</div>
-      <div class="sub">Com os juros de ${pct(cfg.taxa_mensal)} do mês ${c.cicloAtual} · ${esc(nomeFilho(ctx))} deve ao ${esc(nomePai(ctx))}</div>
+      <div class="sub">${temJuros(cfg) ? `Com os juros de ${pct(cfg.taxa_mensal)} do mês ${c.cicloAtual}` : `Mês ${c.cicloAtual} · sem juros`} · ${esc(nomeFilho(ctx))} deve ao ${esc(nomePai(ctx))}</div>
     </div>
     <div class="grade-2">
       <div class="cartao">
@@ -77,7 +81,8 @@ function vResumo(ctx) {
         <div class="medio">${R$(c.totalPago)} <span class="sub">em ${c.numPagamentos} pagamento(s)</span></div>
         <div style="margin:10px 0 6px">${status}</div>
         ${c.proxParcela ? `<div class="linha-info"><span>Próxima parcela</span><b class="num">${R$(c.proxParcela.valor)} · ${dataBR(c.proxParcela.venc)}</b></div>` : ""}
-        <div class="linha-info"><span>Juros cobrados até hoje</span><b class="num">${R$(c.jurosAteHoje)}</b></div>
+        ${!c.proxParcela && c.primeiraParcela && c.primeiraParcela > c.hoje ? `<div class="linha-info"><span>1ª parcela</span><b class="num">${dataBR(c.primeiraParcela)}</b></div>` : ""}
+        ${temJuros(cfg) ? `<div class="linha-info"><span>Juros cobrados até hoje</span><b class="num">${R$(c.jurosAteHoje)}</b></div>` : ""}
       </div>
     </div>
     <div class="cartao">
@@ -86,9 +91,10 @@ function vResumo(ctx) {
         ? `<p class="chip erro">Com a parcela de ${R$(cfg.parcela)} a dívida não termina (os juros são maiores que a parcela).</p>`
         : `<div class="linha-info"><span>Quitação</span><b class="num">${mesAno(c.quitacaoPrevista)} · faltam ${c.mesesRestantes} meses</b></div>
            <div class="linha-info"><span>Total para o ${esc(nomePai(ctx))}</span><b class="num">${R$(c.totalPrevistoPago)}</b></div>
-           <div class="linha-info"><span>Desse total, juros</span><b class="num">${R$(c.jurosTotalPrevisto)}</b></div>
+           ${temJuros(cfg) ? `<div class="linha-info"><span>Desse total, juros</span><b class="num">${R$(c.jurosTotalPrevisto)}</b></div>` : `<div class="linha-info"><span>Juros</span><b class="num">sem juros</b></div>`}
+           ${c.primeiraParcela ? `<div class="linha-info"><span>1ª parcela</span><b class="num">${dataBR(c.primeiraParcela)}</b></div>` : ""}
            <div class="linha-info"><span>Início</span><b class="num">${dataBR(c.inicio)} · vence dia ${c.diaVenc}</b></div>`}
-      ${!c.quitado ? `<button class="btn peq sem-borda" data-ir="${M}/parcelas" style="margin-top:6px">Antecipar parcelas e ver a economia →</button>` : ""}
+      ${!c.quitado ? `<button class="btn peq sem-borda" data-ir="${M}/parcelas" style="margin-top:6px">${temJuros(cfg) ? "Antecipar parcelas e ver a economia →" : "Ver parcelas e antecipar →"}</button>` : ""}
     </div>
     ${listaLanc(ctx, ultimos, "Últimos lançamentos", true)}`;
 }
@@ -180,21 +186,21 @@ function vParcelas(ctx) {
       ${c.semInicio ? `<h2>Plano previsto</h2>` : segmentos([["atual", "Previsão atual"], ["orig", "Plano original"]], atual ? "atual" : "orig", `${M}:plano`)}
       <div class="sub" style="margin-bottom:10px">${atual
         ? "Meses passados com os valores <b>reais</b>; daqui pra frente, o combinado."
-        : `Pagando exatamente ${R$(cfg.parcela)} por mês, com ${pct(cfg.taxa_mensal)} de juros ao mês sobre o saldo.`}</div>
+        : `Pagando exatamente ${R$(cfg.parcela)} por mês ${txtInicioParcelas(cfg, (c.plano || linhas).find((r) => r.pagamento > 0)?.venc)}, ${temJuros(cfg) ? `com ${pct(cfg.taxa_mensal)} de juros ao mês sobre o saldo` : "sem juros"}.`}</div>
       <div class="linha-info"><span>Parcelas</span><b class="num">${ult.k} · até ${mesAno(ult.venc)}</b></div>
       <div class="linha-info"><span>Total pago ao ${esc(nomePai(ctx))}</span><b class="num">${R$(tot)}</b></div>
-      <div class="linha-info"><span>Juros no total</span><b class="num">${R$(juros)}</b></div>
+      ${temJuros(cfg) ? `<div class="linha-info"><span>Juros no total</span><b class="num">${R$(juros)}</b></div>` : ""}
     </div>
     ${c.semInicio || c.quitado ? "" : cartaoAntecipar(ctx)}
     <div class="cartao">
       <div class="tabela-wrap"><table>
         <caption class="sub">Valores em R$.</caption>
-        <thead><tr><th>Mês</th><th>Vence</th><th>Envio</th><th>Juros</th><th>Parcela</th><th>Saldo</th></tr></thead>
+        <thead><tr><th>Mês</th><th>Vence</th><th>Envio</th>${temJuros(cfg) ? "<th>Juros</th>" : ""}<th>Parcela</th><th>Saldo</th></tr></thead>
         <tbody>${linhas.map((r) => {
           const previsto = atual && r.k >= c.cicloAtual && (r.envioPrev > 0 || r.pagPrev > 0);
           const atrasado = atual && r.k < c.cicloAtual && r.pagamento + 0.005 < cfg.parcela && r.saldoFim > 0.005;
           const cls = [atual && r.k === c.cicloAtual ? "atual" : "", previsto ? "previsto" : "", atrasado ? "atrasado" : ""].join(" ");
-          return `<tr class="${cls}"><td>${r.k}</td><td>${dataBR(r.venc).replace(/\/(\d\d)(\d\d)$/, "/$2")}</td><td>${r.envio ? N(r.envio) : ""}</td><td>${N(r.juros)}</td><td>${N(r.pagamento)}</td><td>${N(r.saldoFim)}</td></tr>`;
+          return `<tr class="${cls}"><td>${r.k}</td><td>${dataBR(r.venc).replace(/\/(\d\d)(\d\d)$/, "/$2")}</td><td>${r.envio ? N(r.envio) : ""}</td>${temJuros(cfg) ? `<td>${N(r.juros)}</td>` : ""}<td>${r.pagamento ? N(r.pagamento) : ""}</td><td>${N(r.saldoFim)}</td></tr>`;
         }).join("")}</tbody>
       </table></div>
       ${atual ? `<p class="sub" style="margin-bottom:0">Verde = mês atual. Cinza = previsto. Parcela em vermelho = paga a menos.</p>` : ""}
@@ -210,23 +216,24 @@ function cartaoAntecipar(ctx) {
   e.antN = Math.min(Math.max(1, e.antN || 3), max);
   e.antValor ??= "";
   const rapidas = [1, 3, 6, 12, 24].filter((n) => n < max);
+  const sj = !temJuros(calc.config);
   const linhas = [...rapidas, max].map((n) => {
     const a = valorAnteciparParcelas(calc, n);
-    return `<tr><td>${n === max ? "Quitar tudo" : `${n} parcela${n > 1 ? "s" : ""}`}</td><td>${N(a.valor)}</td><td class="positivo">${N(a.nominal - a.valor)}</td>
+    return `<tr><td>${n === max ? "Quitar tudo" : `${n} parcela${n > 1 ? "s" : ""}`}</td><td>${N(a.valor)}</td>${sj ? "" : `<td class="positivo">${N(a.nominal - a.valor)}</td>`}
       <td><button class="btn peq" data-acao="${M}:antN" data-n="${n}">Ver</button></td></tr>`;
   });
   return `
     <div class="cartao" id="cartao-antecipar">
       <h2>Antecipar parcelas</h2>
       <p class="sub" style="margin-top:0">Pague um valor a mais agora, além da parcela do mês. As parcelas seguintes continuam ${R$(calc.config.parcela)};
-      o que muda é que <b>as últimas somem</b> e os juros delas deixam de existir.</p>
+      o que muda é que <b>as últimas somem</b>${sj ? " e a dívida acaba antes (sem juros, não há desconto)" : " e os juros delas deixam de existir"}.</p>
       ${segmentos([["n", "Nº de parcelas"], ["valor", "Valor livre"]], e.antModo, `${M}:antModo`)}
       ${e.antModo === "n"
         ? `<label class="campo"><span>Quantas parcelas antecipar? (faltam ${max})</span><input type="number" min="1" max="${max}" id="ant-n" value="${e.antN}" inputmode="numeric"></label>`
         : `<label class="campo"><span>Quanto quer pagar a mais hoje?</span><input type="text" class="valor" inputmode="decimal" id="ant-valor" value="${esc(e.antValor)}" placeholder="0,00"></label>`}
       <div id="ant-resultado">${resultadoAntecipar(ctx)}</div>
       <details style="margin-top:14px"><summary class="sub" style="cursor:pointer">Tabela rápida</summary>
-        <table style="margin-top:8px"><thead><tr><th>Antecipar</th><th>Pagar hoje</th><th>Economia</th><th></th></tr></thead><tbody>${linhas.join("")}</tbody></table>
+        <table style="margin-top:8px"><thead><tr><th>Antecipar</th><th>Pagar hoje</th>${sj ? "" : "<th>Economia</th>"}<th></th></tr></thead><tbody>${linhas.join("")}</tbody></table>
       </details>
     </div>`;
 }
@@ -241,7 +248,7 @@ function resultadoAntecipar(ctx) {
     nominal = a.nominal;
   } else {
     extra = lerValor(e.antValor);
-    if (!(extra > 0)) return `<div class="sub">Digite um valor para ver a economia.</div>`;
+    if (!(extra > 0)) return `<div class="sub">Digite um valor para ver ${temJuros(calc.config) ? "a economia" : "o novo prazo"}.</div>`;
     extra = Math.min(extra, valorAnteciparParcelas(calc, parcelasFuturas(calc)).valor);
   }
   const s = simularExtra(ctx.d.emprestimo_config, ctx.d.lancamentos, ctx.hoje, extra);
@@ -251,7 +258,7 @@ function resultadoAntecipar(ctx) {
     <div class="faixa info" style="display:block;margin:0">
       <div class="linha-info"><span>Pagar hoje (a mais)</span><b class="num" style="font-size:1.45rem">${R$(s.extra)}</b></div>
       ${nominal != null ? `<div class="linha-info"><span>Essas ${n} parcela(s) valem no futuro</span><b class="num">${R$(nominal)}</b></div>` : ""}
-      <div class="linha-info"><span>Economia de juros</span><b class="num positivo" style="font-size:1.25rem">${R$(s.economiaJuros)}</b></div>
+      ${temJuros(calc.config) ? `<div class="linha-info"><span>Economia de juros</span><b class="num positivo" style="font-size:1.25rem">${R$(s.economiaJuros)}</b></div>` : ""}
       <div class="linha-info"><span>Fim da dívida</span><b class="num direita">${quita ? "quitada hoje" : `${mesAno(s.quitacaoDepois)}<br><span class="sub">era ${mesAno(s.quitacaoAntes)}</span>`}</b></div>
       <div class="linha-info"><span>Parcelas a menos</span><b class="num">${s.mesesAMenos}</b></div>
       <div class="linha-info"><span>Total para o ${esc(nomePai(ctx))}</span><b class="num direita">${R$(s.totalDepois)}<br><span class="sub">era ${R$(s.totalAntes)}</span></b></div>
@@ -267,8 +274,9 @@ function vContrato(ctx) {
       <h2>Contrato</h2>
       <div class="linha-info"><span>Valor emprestado</span><b class="num">${R$(cfg.valor_total)}</b></div>
       <div class="linha-info"><span>Envio por mês</span><b class="num">${R$(cfg.envio_mensal)}</b></div>
-      <div class="linha-info"><span>Juros</span><b class="num">${pct(cfg.taxa_mensal)} ao mês</b></div>
+      <div class="linha-info"><span>Juros</span><b class="num">${temJuros(cfg) ? `${pct(cfg.taxa_mensal)} ao mês` : "sem juros"}</b></div>
       <div class="linha-info"><span>Parcela</span><b class="num">${R$(cfg.parcela)}</b></div>
+      <div class="linha-info"><span>1ª parcela</span><b class="num">${cfg.parcelas_apos_envios ? `mês seguinte ao último envio${calc.primeiraParcela ? ` (${dataBR(calc.primeiraParcela)})` : ""}` : "no 1º mês"}</b></div>
       <div class="linha-info"><span>Início</span><b class="num">${cfg.data_inicio ? dataBR(cfg.data_inicio) : calc.inicio ? `${dataBR(calc.inicio)} (1º envio)` : "no 1º envio"}</b></div>
       <div class="linha-info"><span>Vencimento</span><b class="num">${cfg.dia_vencimento ? `dia ${cfg.dia_vencimento}` : "mesmo dia do início"}</b></div>
       ${parte(ctx) ? `<button class="btn peq" data-acao="${M}:contrato" style="margin-top:8px">Alterar contrato</button>` : ""}
@@ -276,8 +284,8 @@ function vContrato(ctx) {
     <div class="cartao">
       <h2>Como o cálculo funciona</h2>
       <p style="margin-top:0">Cada <b>mês do contrato</b> começa no dia do início (ex.: de 15/01 a 14/02).
-      No começo de cada mês o saldo devedor ganha ${pct(cfg.taxa_mensal)} de juros. Os envios do ${esc(nomePai(ctx))} aumentam o saldo
-      e as parcelas do ${esc(nomeFilho(ctx))} diminuem. Pagou a mais, a dívida acaba antes; atrasou, ela fica maior.</p>
+      ${temJuros(cfg) ? `No começo de cada mês o saldo devedor ganha ${pct(cfg.taxa_mensal)} de juros.` : "Não há juros: o saldo é só o que foi enviado menos o que foi pago."} Os envios do ${esc(nomePai(ctx))} aumentam o saldo
+      e as parcelas do ${esc(nomeFilho(ctx))} diminuem${cfg.parcelas_apos_envios ? `; as parcelas começam no mês seguinte ao último envio` : ""}. Pagou a mais, a dívida acaba antes${temJuros(cfg) ? "; atrasou, ela fica maior" : ""}.</p>
       <p class="sub" style="margin-bottom:0">Nada é apagado de verdade: exclusões e edições ficam no histórico abaixo.</p>
     </div>
     <div class="cartao"><h2>Histórico do empréstimo</h2>${historicoHTML(ctx, hist)}</div>`;
@@ -297,7 +305,7 @@ export function historicoHTML(ctx, hist) {
     let det = "";
     if (h.acao === "alterou" && h.antes && h.depois) {
       const mud = [];
-      for (const k of ["valor", "data", "obs", "etapa", "categoria", "status", "fornecedor", "parcela", "taxa_mensal", "envio_mensal", "valor_total", "data_inicio", "dia_vencimento", "editar"])
+      for (const k of ["valor", "data", "obs", "etapa", "categoria", "status", "fornecedor", "parcela", "taxa_mensal", "envio_mensal", "valor_total", "data_inicio", "dia_vencimento", "parcelas_apos_envios", "editar"])
         if (k in h.depois && String(h.antes[k] ?? "") !== String(h.depois[k] ?? "")) mud.push(`${k.replace("_", " ")}: ${esc(h.antes[k] ?? "—")} → ${esc(h.depois[k] ?? "—")}`);
       det = mud.length ? ` (${mud.join("; ")})` : "";
     }
@@ -422,7 +430,8 @@ function modalContrato(ctx) {
       <label class="campo"><span>Parcela</span><input type="text" inputmode="decimal" name="parcela" value="${valorParaCampo(c.parcela)}"></label>
       <label class="campo"><span>Início do contrato</span><input type="date" name="data_inicio" value="${c.data_inicio || ""}"><div class="ajuda">Vazio = data do 1º envio.</div></label>
       <label class="campo"><span>Dia do vencimento</span><input type="number" min="1" max="31" name="dia_vencimento" value="${c.dia_vencimento || ""}"><div class="ajuda">Vazio = dia do início.</div></label>
-    </div><div class="rodape"><button class="btn prim" type="submit">Salvar contrato</button></div></form>`);
+    </div>
+    <label class="campo" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="parcelas_apos_envios" ${c.parcelas_apos_envios ? "checked" : ""} style="width:auto"><span>1ª parcela só no mês seguinte ao último envio</span></label><div class="rodape"><button class="btn prim" type="submit">Salvar contrato</button></div></form>`);
   $("#form-contrato", caixa).addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.target.elements;
@@ -431,6 +440,7 @@ function modalContrato(ctx) {
       valor_total: lerValor(f.valor_total.value), envio_mensal: lerValor(f.envio_mensal.value),
       taxa_mensal: Math.round((taxa / 100) * 1e6) / 1e6, parcela: lerValor(f.parcela.value),
       data_inicio: f.data_inicio.value || null, dia_vencimento: f.dia_vencimento.value ? Number(f.dia_vencimento.value) : null,
+      parcelas_apos_envios: f.parcelas_apos_envios.checked,
     };
     if ([campos.valor_total, campos.envio_mensal, campos.parcela].some((v) => !(v > 0)) || !(taxa >= 0)) return aviso("Confira os valores.", true);
     await ctx.dados.atualizar("emprestimo_config", 1, campos);

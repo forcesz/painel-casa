@@ -2,7 +2,8 @@
 //
 // Modelo combinado:
 // - O pai envia `envio_mensal` por mês até somar `valor_total` (o último envio é o que falta).
-// - O filho paga `parcela` por mês desde o 1º mês.
+// - O filho paga `parcela` por mês desde o 1º mês ou, com `parcelas_apos_envios`, a partir do mês
+//   seguinte ao do último envio (quando o pai termina de enviar `valor_total`).
 // - Juros de `taxa_mensal` sobre o saldo devedor, uma vez por mês, no começo de cada mês do contrato.
 // - "Mês do contrato" k vai de (início + k-1 meses) até a véspera de (início + k meses).
 //   Cada lançamento entra no mês do contrato da sua data.
@@ -50,6 +51,7 @@ export function normalizarConfig(c) {
     parcela: Number(c.parcela ?? 3000),
     data_inicio: c.data_inicio || null,
     dia_vencimento: c.dia_vencimento ? Number(c.dia_vencimento) : null,
+    parcelas_apos_envios: !!c.parcelas_apos_envios,
   };
 }
 
@@ -150,6 +152,8 @@ export function calcular(configBruta, lancamentosBrutos, hoje = hojeISO(), semPl
   const projecao = [];
   saldo = 0;
   let enviadoAcum = 0, nuncaQuita = false;
+  let cicloEnvioFinal = null; // mês em que o pai termina de enviar (real ou previsto)
+  const cobraParcela = (k) => !c.parcelas_apos_envios || (cicloEnvioFinal != null && k > cicloEnvioFinal);
   for (let k = 1; k <= LIMITE_MESES; k++) {
     const e = porCiclo.get(k) || { envio: 0, pagamento: 0 };
     const saldoIni = saldo;
@@ -160,7 +164,8 @@ export function calcular(configBruta, lancamentosBrutos, hoje = hojeISO(), semPl
     }
     const envio = round2(e.envio + envioPrev);
     enviadoAcum = round2(enviadoAcum + envio);
-    if (k >= cicloAtual) {
+    if (cicloEnvioFinal == null && enviadoAcum >= c.valor_total - 0.005) cicloEnvioFinal = k;
+    if (k >= cicloAtual && cobraParcela(k)) {
       const devido = round2(saldoIni + juros + envio - e.pagamento);
       pagPrev = Math.max(0, Math.min(round2(c.parcela - e.pagamento), devido));
     }
@@ -169,7 +174,7 @@ export function calcular(configBruta, lancamentosBrutos, hoje = hojeISO(), semPl
     projecao.push({
       k, ini: cal.ini(k), venc: cal.venc(k), saldoIni, juros, envio, pagamento,
       saldoFim: saldo, real: k < cicloAtual || (envioPrev === 0 && pagPrev === 0 && k <= ultimoComLanc),
-      envioPrev, pagPrev,
+      envioPrev, pagPrev, cobra: cobraParcela(k),
     });
     if (k >= Math.max(cicloAtual, ultimoComLanc) && enviadoAcum >= c.valor_total - 0.005 && saldo <= 0.005) break;
     if (k === LIMITE_MESES) nuncaQuita = true;
@@ -183,6 +188,7 @@ export function calcular(configBruta, lancamentosBrutos, hoje = hojeISO(), semPl
   let esperadoPago = 0;
   for (const r of projecao) {
     if (r.venc > hoje) break;
+    if (!r.cobra) continue;
     parcelasVencidas++;
     esperadoPago = round2(esperadoPago + c.parcela);
   }
@@ -227,6 +233,7 @@ export function calcular(configBruta, lancamentosBrutos, hoje = hojeISO(), semPl
     quitado,
     proxParcela: proxParcela && { venc: proxParcela.venc, valor: proxParcela.pagPrev, k: proxParcela.k },
     proxEnvio: proxEnvio && { data: proxEnvio.ini, valor: proxEnvio.envioPrev, k: proxEnvio.k },
+    primeiraParcela: (projecao.find((r) => r.cobra) || {}).venc || null,
     quitacaoPrevista: nuncaQuita ? null : ultima.venc,
     mesesTotais: nuncaQuita ? null : ultima.k,
     mesesRestantes: nuncaQuita ? null : Math.max(0, ultima.k - Math.max(cicloAtual, 0)),

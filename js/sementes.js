@@ -40,7 +40,7 @@ export const SEMENTES = {
   ],
   historico: [],
   emprestimo_config: [
-    { id: 1, valor_total: 160000, envio_mensal: 30000, taxa_mensal: 0.012, parcela: 3000, data_inicio: "2027-01-15", dia_vencimento: 15 },
+    { id: 1, valor_total: 142000, envio_mensal: 27000, taxa_mensal: 0, parcela: 3000, data_inicio: "2027-01-15", dia_vencimento: 15, parcelas_apos_envios: true },
   ],
   lancamentos: [],
   pedreiro_contrato: [

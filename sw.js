@@ -1,6 +1,6 @@
 // Service worker: abre o portal com internet ruim, recebe arquivos compartilhados
 // (Android: Compartilhar → Nossa Casa) e mostra as notificações.
-const VERSAO = "casa-v5";
+const VERSAO = "casa-v6";
 const ARQUIVOS = [
   "./",
   "index.html",
